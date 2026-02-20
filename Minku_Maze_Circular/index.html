@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>Minku’s Circular Maze – Benchmark</title>
+<style>
+  :root{--bg1:#0f0f0f;--bg2:#2a0f0f;--panel:rgba(0,0,0,.55);--text:#fff;--muted:#d8d8d8;--accent:#ffd54a;--base:#b71c1c;--baseDark:#6d0f0f;--ring:#d32f2f;--ringStroke:#a31616;--goal:#ffd54a;}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;overflow:hidden;
+    background:radial-gradient(circle at 20% 10%, #3a1515 0%, var(--bg1) 35%, var(--bg2) 100%);
+    font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:var(--text);}
+  .wrap{width:min(680px,96vw);display:flex;flex-direction:column;align-items:center;gap:10px;position:relative;}
+  .hud{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:8px 10px;border-radius:14px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.08);backdrop-filter:blur(8px)}
+  .hud .left,.hud .right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .badge{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;background:rgba(0,0,0,.35);
+    border:1px solid rgba(255,255,255,.08);font-size:12px;color:var(--muted)}
+  button{appearance:none;border:none;cursor:pointer;border-radius:12px;padding:10px 12px;font-weight:800;background:var(--accent);color:#111}
+  button.secondary{background:rgba(255,255,255,.08);color:var(--text);border:1px solid rgba(255,255,255,.12);font-weight:700}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  canvas{width:min(680px,96vw);height:min(680px,96vw);max-width:680px;max-height:680px;border-radius:18px;border:4px solid rgba(255,255,255,.08);
+    background:transparent;touch-action:none}
+  .overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:14px;z-index:10}
+  .card{width:min(580px,95%);background:rgba(0,0,0,.58);border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:16px;backdrop-filter:blur(10px);
+    box-shadow:0 16px 60px rgba(0,0,0,.55)}
+  .titleRow{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+  .minku{width:68px;height:68px;border-radius:16px;object-fit:cover;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12)}
+  h1{margin:0;font-size:22px;line-height:1.1}
+  .sub{margin:4px 0 0;color:var(--muted);font-size:13px}
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+  label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:6px}
+  input,select{padding:10px;border-radius:12px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:var(--text);font-weight:700}
+  .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-top:12px}
+  .note{font-size:12px;color:#cfcfcf;line-height:1.35;opacity:.95}
+  .hidden{display:none !important}
+  .tiltFallback{width:100%;padding:10px 12px;border-radius:14px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.08);color:var(--muted);
+    display:none;gap:12px;flex-wrap:wrap}
+  .slider{flex:1 1 240px;min-width:220px;display:flex;align-items:center;gap:10px;font-size:13px}
+  input[type="range"]{width:100%}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hud">
+    <div class="left">
+      <div class="badge" id="statusBadge">🎯 Get all balls to center</div>
+      <div class="badge" id="testBadge">Ready</div>
+    </div>
+    <div class="right">
+      <button class="secondary" id="soundBtn">Sound: ON</button>
+      <button class="secondary" id="homeBtn">Home</button>
+      <button class="secondary" id="restartBtn">Restart</button>
+    </div>
+  </div>
+
+  <div class="tiltFallback" id="tiltFallback">
+    <div class="slider"><span>Tilt X</span><input id="tiltXSlider" type="range" min="-35" max="35" value="0"></div>
+    <div class="slider"><span>Tilt Y</span><input id="tiltYSlider" type="range" min="-35" max="35" value="0"></div>
+  </div>
+
+  <canvas id="mazeCanvas" width="780" height="780"></canvas>
+
+  <div class="overlay" id="startOverlay">
+    <div class="card">
+      <div class="titleRow">
+        <img class="minku" src="minku.png" alt="Minku" />
+        <div>
+          <h1>Minku’s Circular Maze (Benchmark)</h1>
+          <div class="sub">Toy-like tilt physics + audio. Use ?test=1 for Auto-Test.</div>
+        </div>
+      </div>
+
+      <div class="grid">
+        <label>Balls (max 5)
+          <input id="numBalls" type="number" min="1" max="5" value="4" />
+        </label>
+        <label>Rings (max 4)
+          <input id="numRings" type="number" min="2" max="4" value="4" />
+        </label>
+
+        <label>Ring Spacing (less rubbing)
+          <input id="spacingMult" type="range" min="2.6" max="3.3" step="0.05" value="3.0" />
+        </label>
+        <label>Tilt Power (less tilt needed)
+          <input id="tiltPower" type="range" min="0.9" max="1.7" step="0.05" value="1.35" />
+        </label>
+
+        <label>Seed
+          <input id="seedInput" type="number" value="123" />
+        </label>
+        <label>Difficulty
+          <select id="diff">
+            <option value="easy">Easy</option>
+            <option value="medium" selected>Medium</option>
+            <option value="hard">Hard</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="row">
+        <div class="note">Tip: increase Ring Spacing to reduce rubbing. Balls & Rings are capped for stability.</div>
+        <button id="startBtn">Start</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<audio id="rollingAudio" loop preload="auto">
+  <source src="https://freesound.org/data/previews/341/341695_6247466-lq.mp3" type="audio/mpeg">
+</audio>
+<audio id="celebrationAudio" preload="auto">
+  <source src="https://freesound.org/data/previews/320/320655_5260876-lq.mp3" type="audio/mpeg">
+</audio>
+
+<script>
+(() => {
+  const canvas = document.getElementById('mazeCanvas');
+  const ctx = canvas.getContext('2d');
+
+  const startOverlay = document.getElementById('startOverlay');
+  const startBtn = document.getElementById('startBtn');
+  const restartBtn = document.getElementById('restartBtn');
+  const homeBtn = document.getElementById('homeBtn');
+  const soundBtn = document.getElementById('soundBtn');
+
+  const statusBadge = document.getElementById('statusBadge');
+  const testBadge = document.getElementById('testBadge');
+
+  const tiltFallback = document.getElementById('tiltFallback');
+  const tiltXSlider = document.getElementById('tiltXSlider');
+  const tiltYSlider = document.getElementById('tiltYSlider');
+
+  const rollingAudio = document.getElementById('rollingAudio');
+  const celebrationAudio = document.getElementById('celebrationAudio');
+
+  const spacingMultEl = document.getElementById('spacingMult');
+  const tiltPowerEl = document.getElementById('tiltPower');
+
+  const TAU = Math.PI * 2;
+  const center = { x: 390, y: 390 };
+
+  function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+
+  // --- Seeded RNG ---
+  let __seed = 123;
+  function setSeed(s){ __seed = (s >>> 0) || 1; }
+  function rand01(){
+    let x = __seed;
+    x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
+    __seed = x >>> 0;
+    return __seed / 4294967296;
+  }
+
+  // --- Audio helpers ---
+  let soundOn = true;
+  let rollingWasPlaying = false;
+  function safePlay(a){ if(!soundOn) return; const p=a.play(); if(p?.catch) p.catch(()=>{}); }
+  function safePause(a){ try{ a.pause(); }catch(e){} }
+
+  soundBtn.addEventListener('click', () => {
+    soundOn = !soundOn;
+    soundBtn.textContent = `Sound: ${soundOn ? 'ON' : 'OFF'}`;
+    if(!soundOn){
+      safePause(rollingAudio); rollingAudio.currentTime = 0; rollingWasPlaying = false;
+      safePause(celebrationAudio); celebrationAudio.currentTime = 0;
+    }
+  });
+
+  async function requestMotionPermissionIfNeeded(){
+    try{
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
+        const res = await DeviceOrientationEvent.requestPermission();
+        return res === 'granted';
+      }
+      return true;
+    }catch(e){ return false; }
+  }
+
+  // --- HiDPI resize ---
+  function resizeCanvasToCSS(){
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const size = Math.floor(Math.min(rect.width, rect.height));
+    canvas.width = Math.floor(size * dpr);
+    canvas.height = Math.floor(size * dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    center.x = rect.width/2;
+    center.y = rect.height/2;
+  }
+  window.addEventListener('resize', () => { resizeCanvasToCSS(); if(gameStarted) initGame(true); });
+
+  // --- Tilt ---
+  let tiltX = 0, tiltY = 0;
+  let tiltAvailable = false;
+  let overrideTilt = null;
+
+  function setupTilt(){
+    function showFallback(show){ tiltFallback.style.display = show ? 'flex' : 'none'; }
+    window.addEventListener('deviceorientation', e => {
+      if(typeof e.gamma === 'number' && typeof e.beta === 'number'){
+        tiltX = clamp(e.gamma, -35, 35);
+        tiltY = clamp(e.beta, -35, 35);
+        tiltAvailable = true;
+        showFallback(false);
+      }
+    }, { passive:true });
+
+    tiltXSlider.addEventListener('input', () => { if(!tiltAvailable) tiltX = parseFloat(tiltXSlider.value); });
+    tiltYSlider.addEventListener('input', () => { if(!tiltAvailable) tiltY = parseFloat(tiltYSlider.value); });
+
+    setTimeout(() => { if(!tiltAvailable) showFallback(true); }, 900);
+  }
+
+  // --- Game state ---
+  let gameStarted = false;
+  let balls = [];
+  let mazeRings = [];
+
+  let ballRadius = 12;
+  let goalRadius = 55;
+
+  // Physics tuning (benchmark feel)
+  let friction = 0.985;     // freer
+  let tiltStrength = 1.35;  // less tilt needed (slider updates it)
+  let bounce = 0.82;
+  const stepsPerFrame = 3;
+  const maxSpeed = 28;
+
+  // --- Build rings ---
+  function openingFracFromDifficulty(diff){
+    if(diff === 'easy') return 0.70;
+    if(diff === 'hard') return 0.38;
+    return 0.52;
+  }
+
+  function initGame(soft=false){
+    const rect = canvas.getBoundingClientRect();
+    const viewSize = Math.min(rect.width, rect.height);
+
+    // scale balls for typical android
+    ballRadius = clamp(viewSize * 0.020, 9, 14);
+    goalRadius = 4.2 * ballRadius;
+
+    // HARD CAPS (balls<=5, rings<=4)
+    let numBalls = parseInt(document.getElementById('numBalls').value || '4', 10);
+    let numRings = parseInt(document.getElementById('numRings').value || '4', 10);
+    numBalls = clamp(numBalls, 1, 5);
+    numRings = clamp(numRings, 2, 4);
+    document.getElementById('numBalls').value = numBalls;
+    document.getElementById('numRings').value = numRings;
+
+    const diff = document.getElementById('diff').value;
+    setSeed(parseInt(document.getElementById('seedInput').value || '123', 10));
+
+    // Settings (for your observation/testing)
+    const spacingMult = clamp(parseFloat(spacingMultEl.value || '3.0'), 2.6, 3.3);
+    tiltStrength = clamp(parseFloat(tiltPowerEl.value || '1.35'), 0.9, 1.7);
+
+    const openingFrac = openingFracFromDifficulty(diff);
+
+    // ring spacing: avoid rubbing (multiplier * R)
+    const spacing = spacingMult * ballRadius; // main clearance control
+    const outerPad = ballRadius*3.0 + 22;
+    let radius = viewSize/2 - outerPad;
+
+    mazeRings = [];
+    for(let i=0;i<numRings;i++){
+      const wallThickness = ballRadius*1.05;
+
+      // ensure passable cutout (pixel-based)
+      const reqGapLen = (2*ballRadius + wallThickness) + (0.9*ballRadius);
+      const scaledLen = openingFrac * (Math.PI*2*radius) / 12;
+      const gapLen = Math.max(reqGapLen, scaledLen);
+      const openingWidth = (i===0) ? 0 : (gapLen / Math.max(1, radius));
+
+      mazeRings.push({
+        radius,
+        thickness: wallThickness,
+        openingWidth,
+        openingStart: (i===0) ? 0 : rand01()*TAU
+      });
+      radius -= spacing;
+    }
+
+    // Spawn balls spread evenly (always visible)
+    balls = [];
+    const spawnR = mazeRings[0].radius - ballRadius*2.2;
+    for(let i=0;i<numBalls;i++){
+      const a = (-Math.PI/2) + i*(TAU/numBalls);
+      balls.push({
+        x: center.x + Math.cos(a)*spawnR,
+        y: center.y + Math.sin(a)*spawnR,
+        vx:0, vy:0,
+        color:`hsl(${(i*360/numBalls)|0},85%,55%)`
+      });
+    }
+
+    statusBadge.textContent = `🎯 Balls in center: 0/${numBalls}`;
+
+    if(!soft && soundOn){
+      safePause(rollingAudio); rollingAudio.currentTime=0; rollingWasPlaying=false;
+      safePause(celebrationAudio); celebrationAudio.currentTime=0;
+    }
+  }
+
+  function drawBase(viewSize){
+    const g = ctx.createRadialGradient(center.x, center.y, viewSize*0.05, center.x, center.y, viewSize*0.60);
+    g.addColorStop(0, '#d73a3a');
+    g.addColorStop(0.45, '#b71c1c');
+    g.addColorStop(1, '#6d0f0f');
+    ctx.fillStyle = g;
+    ctx.fillRect(0,0,viewSize,viewSize);
+    ctx.fillStyle='rgba(0,0,0,.18)';
+    ctx.fillRect(0,0,viewSize,viewSize);
+  }
+
+  function drawMaze(){
+    const rect = canvas.getBoundingClientRect();
+    const viewSize = Math.min(rect.width, rect.height);
+    ctx.clearRect(0,0,viewSize,viewSize);
+    drawBase(viewSize);
+
+    ctx.lineCap = 'butt';
+    mazeRings.forEach((ring,i)=>{
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--ring');
+      ctx.lineWidth = ring.thickness;
+
+      if(i===0 || ring.openingWidth<=0){
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, ring.radius, 0, TAU);
+        ctx.stroke();
+      } else {
+        const start = ring.openingStart + ring.openingWidth;
+        const end = ring.openingStart + TAU;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, ring.radius, start, end);
+        ctx.stroke();
+      }
+
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--ringStroke');
+      if(i===0 || ring.openingWidth<=0){
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, ring.radius, 0, TAU);
+        ctx.stroke();
+      } else {
+        const start = ring.openingStart + ring.openingWidth;
+        const end = ring.openingStart + TAU;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, ring.radius, start, end);
+        ctx.stroke();
+      }
+    });
+
+    // Center goal
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--goal');
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, goalRadius, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle='rgba(0,0,0,.45)';
+    ctx.font='800 12px system-ui';
+    ctx.textAlign='center';
+    ctx.fillText('HOME', center.x, center.y+4);
+  }
+
+  function drawBalls(){
+    for(const b of balls){
+      const grad = ctx.createRadialGradient(b.x - ballRadius*0.35, b.y - ballRadius*0.35, ballRadius*0.2, b.x, b.y, ballRadius);
+      grad.addColorStop(0, '#fff');
+      grad.addColorStop(1, b.color);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, ballRadius, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  function resolveBallBall(b1,b2){
+    const dx=b2.x-b1.x, dy=b2.y-b1.y;
+    const d=Math.hypot(dx,dy);
+    const minD=ballRadius*2;
+    if(d<=1e-6 || d>=minD) return;
+    const nx=dx/d, ny=dy/d;
+    const overlap=minD-d;
+    const push=overlap*0.5;
+    b1.x-=nx*push; b1.y-=ny*push;
+    b2.x+=nx*push; b2.y+=ny*push;
+    const rvx=b2.vx-b1.vx, rvy=b2.vy-b1.vy;
+    const rel=rvx*nx + rvy*ny;
+    if(rel>0) return;
+    const e=0.88;
+    const j=-(1+e)*rel/2;
+    b1.vx-=j*nx; b1.vy-=j*ny;
+    b2.vx+=j*nx; b2.vy+=j*ny;
+  }
+
+  function updateBalls(){
+    const tx = overrideTilt ? overrideTilt.x : tiltX;
+    const ty = overrideTilt ? overrideTilt.y : tiltY;
+
+    let anyMoving = false;
+
+    for(let step=0; step<stepsPerFrame; step++){
+      for(const b of balls){
+        b.vx += (tx/35) * (tiltStrength/stepsPerFrame);
+        b.vy += (ty/35) * (tiltStrength/stepsPerFrame);
+
+        const sp = Math.hypot(b.vx,b.vy);
+        if(sp > maxSpeed){ const k=maxSpeed/sp; b.vx*=k; b.vy*=k; }
+
+        b.x += b.vx/stepsPerFrame;
+        b.y += b.vy/stepsPerFrame;
+
+        const f = Math.pow(friction, 1/stepsPerFrame);
+        b.vx *= f; b.vy *= f;
+
+        const dx = b.x - center.x;
+        const dy = b.y - center.y;
+        const dist = Math.hypot(dx,dy) || 1;
+        const ang = Math.atan2(dy,dx);
+
+        // collide with rings
+        for(let i=0;i<mazeRings.length;i++){
+          const ring = mazeRings[i];
+          const diff = dist - ring.radius;
+
+          const inOpening = (i>0) && (() => {
+            let a = ang; if(a<0) a+=TAU;
+            let s = ring.openingStart; if(s<0) s+=TAU;
+            const e = s + ring.openingWidth;
+            if(e <= TAU) return (a>=s && a<=e);
+            return (a>=s || a<= (e-TAU));
+          })();
+
+          const minHit = ballRadius + ring.thickness*0.5;
+          if(Math.abs(diff) < minHit && !inOpening){
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const vDot = b.vx*nx + b.vy*ny;
+            b.vx = (b.vx - 2*vDot*nx) * bounce;
+            b.vy = (b.vy - 2*vDot*ny) * bounce;
+
+            const push = (minHit - Math.abs(diff));
+            if(diff > 0){ b.x += nx*push; b.y += ny*push; }
+            else { b.x -= nx*push; b.y -= ny*push; }
+          }
+        }
+
+        if(Math.abs(b.vx)+Math.abs(b.vy) > 0.12) anyMoving = true;
+      }
+
+      for(let i=0;i<balls.length;i++){
+        for(let j=i+1;j<balls.length;j++) resolveBallBall(balls[i], balls[j]);
+      }
+    }
+
+    if(soundOn){
+      if(anyMoving && !rollingWasPlaying){ safePlay(rollingAudio); rollingWasPlaying=true; }
+      else if(!anyMoving && rollingWasPlaying){ safePause(rollingAudio); rollingAudio.currentTime=0; rollingWasPlaying=false; }
+    }
+
+    let inside = 0;
+    for(const b of balls){
+      const d = Math.hypot(b.x-center.x, b.y-center.y);
+      if(d <= goalRadius - ballRadius*0.05) inside++;
+    }
+    statusBadge.textContent = `🎯 Balls in center: ${inside}/${balls.length}`;
+    if(inside === balls.length){ safePlay(celebrationAudio); }
+  }
+
+  function goHome(){
+    gameStarted = false;
+    startOverlay.classList.remove('hidden');
+    testBadge.textContent = 'Ready';
+    overrideTilt = null;
+    safePause(rollingAudio); rollingAudio.currentTime=0; rollingWasPlaying=false;
+  }
+
+  homeBtn.addEventListener('click', goHome);
+  restartBtn.addEventListener('click', () => { if(gameStarted) initGame(false); });
+
+  // Tap goal = home
+  function pointerXY(evt){
+    const rect = canvas.getBoundingClientRect();
+    const x = (evt.touches ? evt.touches[0].clientX : evt.clientX) - rect.left;
+    const y = (evt.touches ? evt.touches[0].clientY : evt.clientY) - rect.top;
+    return {x,y};
+  }
+  function onCanvasTap(evt){
+    const p = pointerXY(evt);
+    const d = Math.hypot(p.x-center.x, p.y-center.y);
+    if(d <= goalRadius){ evt.preventDefault(); goHome(); }
+  }
+  canvas.addEventListener('click', onCanvasTap);
+  canvas.addEventListener('touchstart', onCanvasTap, { passive:false });
+
+  // --- Auto test (Option 3: deep progress) ---
+  const autoTestEnabled = (new URLSearchParams(location.search).get('test') === '1');
+  let autoTesting = false;
+  let testStart = 0;
+  let stuckFrames = 0;
+  let crossedWall = false;
+  let deepReached = false;
+
+  function autoTiltPattern(t){
+    const mag = 22;
+    if(t < 10){
+      const a = t * 1.2;
+      return { x: Math.cos(a)*mag, y: Math.sin(a)*mag };
+    }
+    const a = (t-10) * 1.2;
+    return { x: Math.cos(a)*mag, y: -Math.sin(a)*mag };
+  }
+
+  function runAutoTestFrame(){
+    if(!autoTesting) return;
+    const now = performance.now();
+    const t = (now - testStart) / 1000;
+    const remain = Math.max(0, 20 - t);
+    testBadge.textContent = `🧪 AUTO TEST RUNNING (${Math.ceil(remain)}s left)`;
+
+    overrideTilt = autoTiltPattern(t);
+
+    // stuck detection
+    let moving = 0;
+    for(const b of balls){ if(Math.abs(b.vx)+Math.abs(b.vy) > 0.08) moving++; }
+    if(moving === 0) stuckFrames++; else stuckFrames = Math.max(0, stuckFrames-2);
+
+    // wall cross: outside outer ring too far
+    const outer = mazeRings[0];
+    for(const b of balls){
+      const d = Math.hypot(b.x-center.x, b.y-center.y);
+      if(d > outer.radius + outer.thickness + ballRadius*1.2) crossedWall = true;
+    }
+
+    // deep progress: reach at least second inner ring
+    const r2 = mazeRings[2] ? mazeRings[2].radius : (mazeRings[mazeRings.length-1].radius);
+    for(const b of balls){
+      const d = Math.hypot(b.x-center.x, b.y-center.y);
+      if(d < r2 - ballRadius*1.2) deepReached = true;
+    }
+
+    if(t >= 20){
+      autoTesting = false;
+      overrideTilt = null;
+      const tooStuck = stuckFrames > 180;
+      const passed = (!crossedWall) && (!tooStuck) && deepReached;
+      testBadge.textContent = passed ? '✅ AUTO TEST PASS' : `❌ AUTO TEST FAIL (${crossedWall?'WALL':(tooStuck?'STUCK':'NO DEEP')})`;
+    }
+  }
+
+  // --- Start ---
+  startBtn.addEventListener('click', async () => {
+    await requestMotionPermissionIfNeeded();
+    startOverlay.classList.add('hidden');
+    gameStarted = true;
+
+    resizeCanvasToCSS();
+    initGame(false);
+
+    // unlock audio once
+    if(soundOn){
+      safePlay(rollingAudio);
+      setTimeout(() => { safePause(rollingAudio); rollingAudio.currentTime=0; rollingWasPlaying=false; }, 120);
+    }
+
+    if(autoTestEnabled){
+      autoTesting = true;
+      testStart = performance.now();
+      stuckFrames = 0; crossedWall = false; deepReached = false;
+    } else {
+      testBadge.textContent = 'Ready';
+    }
+  });
+
+  // --- Loop ---
+  function loop(){
+    drawMaze();
+    if(gameStarted){
+      runAutoTestFrame();
+      updateBalls();
+    }
+    drawBalls();
+    requestAnimationFrame(loop);
+  }
+
+  // boot
+  resizeCanvasToCSS();
+  setupTilt();
+  loop();
+})();
+</script>
+</body>
+</html>
